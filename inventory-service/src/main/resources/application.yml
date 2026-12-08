@@ -45,3 +45,8 @@ management:
   endpoint:
     health:
       show-details: always
+
+# Inventory Concurrency Locking Strategy: NONE | ATOMIC_SQL | DB_OPTIMISTIC | REDISSON_LOCK
+inventory:
+  locking:
+    strategy: NONE
