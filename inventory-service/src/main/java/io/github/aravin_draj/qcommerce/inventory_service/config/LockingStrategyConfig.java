@@ -1,5 +1,6 @@
 package io.github.aravin_draj.qcommerce.inventory_service.config;
 
+import io.github.aravin_draj.qcommerce.inventory_service.locking.AtomicSqlReservationStrategy;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.LockingStrategyType;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.NaiveReservationStrategy;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.ReservationStrategy;
@@ -18,13 +19,15 @@ public class LockingStrategyConfig {
     @Primary
     public ReservationStrategy activeReservationStrategy(
             LockingProperties properties,
-            NaiveReservationStrategy naiveReservationStrategy
+            NaiveReservationStrategy naiveReservationStrategy,
+            AtomicSqlReservationStrategy atomicSqlReservationStrategy
     ) {
         LockingStrategyType strategyType = properties.getStrategy();
 
         ReservationStrategy selected = switch (strategyType) {
             case NONE -> naiveReservationStrategy;
-            case ATOMIC_SQL, DB_OPTIMISTIC, REDISSON_LOCK -> throw new IllegalStateException(
+            case ATOMIC_SQL -> atomicSqlReservationStrategy;
+            case DB_OPTIMISTIC, REDISSON_LOCK -> throw new IllegalStateException(
                     "Locking strategy " + strategyType + " is not implemented yet");
         };
 

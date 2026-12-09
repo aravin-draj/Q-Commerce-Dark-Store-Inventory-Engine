@@ -49,4 +49,4 @@ management:
 # Inventory Concurrency Locking Strategy: NONE | ATOMIC_SQL | DB_OPTIMISTIC | REDISSON_LOCK
 inventory:
   locking:
-    strategy: NONE
+    strategy: ATOMIC_SQL
