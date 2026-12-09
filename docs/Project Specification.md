@@ -101,9 +101,10 @@ Plaintext
 
 > 1. **dark\_stores**: store\_id (PK), name, latitude, longitude, service\_radius\_km, status, created\_at.  
 > 2. **store\_inventory**: Composite PK (store\_id, sku\_id), sku\_name, available\_qty, reserved\_qty, version (for optimistic-lock benchmarking), updated\_at.  
-> 3. **inventory\_reservations**: reservation\_id (PK), order\_id, customer\_id, idempotency\_key (unique), store\_id, sku\_id, qty, status (RESERVED, CONFIRMED, RELEASED, EXPIRED), expires\_at, created\_at.  
-> 4. **inventory\_ledger**: Append-only audit table with ledger\_id (PK), store\_id, sku\_id, delta, reason (SALE, RESTOCK, DAMAGE, SHRINKAGE), actor\_id, reference\_id, created\_at.  
-> 5. **processed\_events**: event\_id (PK), event\_type, processed\_at — enforces idempotent Kafka consumption.
+> 3. **inventory\_reservations**: reservation\_id (PK), order\_id, customer\_id, idempotency\_key (unique), store\_id, status (RESERVED, CONFIRMED, RELEASED, EXPIRED), expires\_at, created\_at, updated\_at.  
+> 4. **inventory\_reservation\_items**: item\_id (PK), reservation\_id (FK), sku\_id, quantity — enables multi-SKU cart checkouts.  
+> 5. **inventory\_ledger**: Append-only audit table with ledger\_id (PK), store\_id, sku\_id, delta, reason (SALE, RESTOCK, DAMAGE, SHRINKAGE, CORRECTION), actor\_id, reference\_id, created\_at.  
+> 6. **processed\_events**: event\_id (PK), event\_type, processed\_at — enforces idempotent Kafka consumption.
 
 ### **Redis Key Conventions**
 
