@@ -50,14 +50,13 @@ public class NaiveReservationStrategy implements ReservationStrategy {
                                 + ", requested=" + requestedQty);
             }
 
-            // 3. Modify in Java memory and save (non-atomic overwrite; lost-update race window!)
-            inventory.setAvailableQty(inventory.getAvailableQty() - requestedQty);
-            inventory.setReservedQty(inventory.getReservedQty() + requestedQty);
-            storeInventoryRepository.save(inventory);
+            // 3. Compute in Java memory and write blindly (no row lock, no version check, no >= guard!)
+            int newAvailable = inventory.getAvailableQty() - requestedQty;
+            int newReserved = inventory.getReservedQty() + requestedQty;
+            storeInventoryRepository.updateQuantitiesWithoutLock(storeId, skuId, newAvailable, newReserved);
 
             log.debug("[NAIVE] Reserved storeId={}, skuId={}, qty={}, newAvailable={}, newReserved={}",
-                    storeId, skuId, requestedQty,
-                    inventory.getAvailableQty(), inventory.getReservedQty());
+                    storeId, skuId, requestedQty, newAvailable, newReserved);
         }
 
         return new ReservationResult(STRATEGY_NAME, 0);
