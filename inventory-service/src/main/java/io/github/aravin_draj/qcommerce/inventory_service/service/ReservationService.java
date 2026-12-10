@@ -14,14 +14,16 @@ import io.github.aravin_draj.qcommerce.inventory_service.repository.DarkStoreRep
 import io.github.aravin_draj.qcommerce.inventory_service.repository.InventoryReservationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,17 +33,43 @@ import java.util.UUID;
 public class ReservationService {
 
     private static final Duration RESERVATION_TTL = Duration.ofMinutes(5);
+    private static final String IDEMPOTENT_REPLAY_STRATEGY = "IDEMPOTENT_REPLAY";
 
     private final DarkStoreRepository darkStoreRepository;
     private final InventoryReservationRepository inventoryReservationRepository;
     private final ReservationStrategy reservationStrategy;
+    private final TransactionTemplate transactionTemplate;
 
-    @Transactional
     public ReservationResponse createReservation(ReservationRequest request, String idempotencyKey) {
         ReservationRequest normalizedRequest = validateAndNormalize(request, idempotencyKey);
         String normalizedKey = idempotencyKey.trim();
 
-        // 1. Ensure the store exists and is actively accepting orders
+        // 1. Fast path: return existing reservation if this Idempotency-Key was already committed
+        Optional<InventoryReservation> existing = inventoryReservationRepository.findByIdempotencyKey(normalizedKey);
+        if (existing.isPresent()) {
+            log.info("Idempotent replay (pre-check) for idempotencyKey={}, reservationId={}",
+                    normalizedKey, existing.get().getReservationId());
+            return ReservationResponse.from(existing.get(), ReservationResult.of(IDEMPOTENT_REPLAY_STRATEGY));
+        }
+
+        // 2. Execute stock deduction + reservation insert inside its own transaction boundary.
+        //    If a concurrent thread wins the unique constraint race, DataIntegrityViolationException
+        //    rolls back this transaction cleanly (including stock deduction), and we catch it outside.
+        try {
+            return transactionTemplate.execute(status ->
+                    executeNewReservation(normalizedRequest, normalizedKey));
+        } catch (DataIntegrityViolationException ex) {
+            InventoryReservation winner = inventoryReservationRepository.findByIdempotencyKey(normalizedKey)
+                    .orElseThrow(() -> ex);
+
+            log.info("Idempotent replay (concurrent race resolved) for idempotencyKey={}, reservationId={}",
+                    normalizedKey, winner.getReservationId());
+            return ReservationResponse.from(winner, ReservationResult.of(IDEMPOTENT_REPLAY_STRATEGY));
+        }
+    }
+
+    private ReservationResponse executeNewReservation(ReservationRequest normalizedRequest, String normalizedKey) {
+        // Ensure the store exists and is actively accepting orders
         DarkStore store = darkStoreRepository.findById(normalizedRequest.storeId())
                 .orElseThrow(() -> new NoSuchElementException(
                         "Dark store not found: " + normalizedRequest.storeId()));
@@ -52,10 +80,10 @@ public class ReservationService {
                             + ", status=" + store.getStatus());
         }
 
-        // 2. Delegate stock locking & deduction to the active strategy
+        // Delegate stock locking & deduction to the active strategy
         ReservationResult strategyResult = reservationStrategy.reserve(normalizedRequest);
 
-        // 3. Persist the 5-minute RESERVED ticket and its cart item lines
+        // Persist the 5-minute RESERVED ticket and its cart item lines
         Instant now = Instant.now();
         InventoryReservation reservation = InventoryReservation.builder()
                 .reservationId(UUID.randomUUID().toString())
@@ -74,7 +102,9 @@ public class ReservationService {
             reservation.addItem(lineItem);
         }
 
-        InventoryReservation saved = inventoryReservationRepository.save(reservation);
+        // saveAndFlush forces INSERT inside this transaction so uq_reservation_idempotency
+        // throws DataIntegrityViolationException immediately and triggers rollback of stock!
+        InventoryReservation saved = inventoryReservationRepository.saveAndFlush(reservation);
 
         log.info("Created reservationId={}, storeId={}, customerId={}, items={}, strategy={}, expiresAt={}",
                 saved.getReservationId(), saved.getStoreId(), saved.getCustomerId(),
