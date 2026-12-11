@@ -8,6 +8,7 @@ import io.github.aravin_draj.qcommerce.inventory_service.domain.StoreStatus;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationItemRequest;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationRequest;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationResponse;
+import io.github.aravin_draj.qcommerce.inventory_service.exception.InsufficientStockException;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.ReservationResult;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.ReservationStrategy;
 import io.github.aravin_draj.qcommerce.inventory_service.repository.DarkStoreRepository;
@@ -58,7 +59,7 @@ public class ReservationService {
         try {
             return transactionTemplate.execute(status ->
                     executeNewReservation(normalizedRequest, normalizedKey));
-        } catch (DataIntegrityViolationException ex) {
+        } catch (DataIntegrityViolationException | InsufficientStockException ex) {
             InventoryReservation winner = inventoryReservationRepository.findByIdempotencyKey(normalizedKey)
                     .orElseThrow(() -> ex);
 
