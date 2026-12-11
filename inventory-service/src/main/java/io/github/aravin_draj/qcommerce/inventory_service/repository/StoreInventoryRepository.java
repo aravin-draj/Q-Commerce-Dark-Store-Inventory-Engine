@@ -57,4 +57,26 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventory, 
             @Param("skuId") String skuId,
             @Param("quantity") int quantity
     );
+
+    /**
+     * Finalizes a confirmed reservation by permanently removing held units from reserved_qty.
+     * (available_qty was already reduced when the reservation was created.)
+     *
+     * @return 1 if reserved_qty was decremented, 0 if row missing or reserved_qty insufficient
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE store_inventory
+            SET reserved_qty = reserved_qty - :quantity,
+                version      = version + 1,
+                updated_at   = CURRENT_TIMESTAMP
+            WHERE store_id = :storeId
+              AND sku_id = :skuId
+              AND reserved_qty >= :quantity
+            """, nativeQuery = true)
+    int confirmReservedStock(
+            @Param("storeId") String storeId,
+            @Param("skuId") String skuId,
+            @Param("quantity") int quantity
+    );
 }

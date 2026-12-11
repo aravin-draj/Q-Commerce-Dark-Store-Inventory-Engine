@@ -1,10 +1,6 @@
 package io.github.aravin_draj.qcommerce.inventory_service.service;
 
-import io.github.aravin_draj.qcommerce.inventory_service.domain.DarkStore;
-import io.github.aravin_draj.qcommerce.inventory_service.domain.InventoryReservation;
-import io.github.aravin_draj.qcommerce.inventory_service.domain.InventoryReservationItem;
-import io.github.aravin_draj.qcommerce.inventory_service.domain.ReservationStatus;
-import io.github.aravin_draj.qcommerce.inventory_service.domain.StoreStatus;
+import io.github.aravin_draj.qcommerce.inventory_service.domain.*;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationItemRequest;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationRequest;
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ReservationResponse;
@@ -12,7 +8,10 @@ import io.github.aravin_draj.qcommerce.inventory_service.exception.InsufficientS
 import io.github.aravin_draj.qcommerce.inventory_service.locking.ReservationResult;
 import io.github.aravin_draj.qcommerce.inventory_service.locking.ReservationStrategy;
 import io.github.aravin_draj.qcommerce.inventory_service.repository.DarkStoreRepository;
+import io.github.aravin_draj.qcommerce.inventory_service.repository.InventoryLedgerRepository;
 import io.github.aravin_draj.qcommerce.inventory_service.repository.InventoryReservationRepository;
+import io.github.aravin_draj.qcommerce.inventory_service.repository.StoreInventoryRepository;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,12 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 @Slf4j
 @Service
@@ -40,6 +34,8 @@ public class ReservationService {
     private final InventoryReservationRepository inventoryReservationRepository;
     private final ReservationStrategy reservationStrategy;
     private final TransactionTemplate transactionTemplate;
+    private final StoreInventoryRepository storeInventoryRepository;
+    private final InventoryLedgerRepository inventoryLedgerRepository;
 
     public ReservationResponse createReservation(ReservationRequest request, String idempotencyKey) {
         ReservationRequest normalizedRequest = validateAndNormalize(request, idempotencyKey);
@@ -67,6 +63,63 @@ public class ReservationService {
                     normalizedKey, winner.getReservationId());
             return ReservationResponse.from(winner, ReservationResult.of(IDEMPOTENT_REPLAY_STRATEGY));
         }
+    }
+
+    @Transactional
+    public boolean confirm(String reservationId) {
+        if (reservationId == null || reservationId.isBlank()) {
+            throw new IllegalArgumentException("reservationId must not be blank");
+        }
+        String normalizedReservationId = reservationId.trim();
+
+        // 1. Conditional state-guard UPDATE first: only one caller can transition RESERVED -> CONFIRMED
+        int updatedRows = inventoryReservationRepository.confirmIfReserved(normalizedReservationId);
+        if (updatedRows == 0) {
+            if (!inventoryReservationRepository.existsById(normalizedReservationId)) {
+                throw new NoSuchElementException("Reservation not found: " + normalizedReservationId);
+            }
+            log.info("Skipping confirm; reservation is no longer RESERVED: reservationId={}",
+                    normalizedReservationId);
+            return false;
+        }
+
+        // 2. Load the confirmed reservation with its cart items and finalize stock + SALE ledger
+        InventoryReservation reservation = inventoryReservationRepository
+                .findWithItemsByReservationId(normalizedReservationId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found after confirm: " + normalizedReservationId));
+
+        List<InventoryReservationItem> sortedItems = reservation.getItems().stream()
+                .sorted(Comparator.comparing(InventoryReservationItem::getSkuId))
+                .toList();
+
+        for (InventoryReservationItem item : sortedItems) {
+            int stockRows = storeInventoryRepository.confirmReservedStock(
+                    reservation.getStoreId(),
+                    item.getSkuId(),
+                    item.getQuantity()
+            );
+            if (stockRows != 1) {
+                throw new IllegalStateException(
+                        "Failed to decrement reserved_qty during confirm: storeId=" + reservation.getStoreId()
+                                + ", skuId=" + item.getSkuId()
+                                + ", qty=" + item.getQuantity());
+            }
+
+            InventoryLedger saleEntry = InventoryLedger.builder()
+                    .storeId(reservation.getStoreId())
+                    .skuId(item.getSkuId())
+                    .delta(-item.getQuantity())
+                    .reason(LedgerReason.SALE)
+                    .actorId(reservation.getCustomerId())
+                    .referenceId(reservation.getReservationId())
+                    .build();
+            inventoryLedgerRepository.save(saleEntry);
+        }
+
+        log.info("Confirmed reservationId={}, storeId={}, items={}",
+                reservation.getReservationId(), reservation.getStoreId(), sortedItems.size());
+        return true;
     }
 
     private ReservationResponse executeNewReservation(ReservationRequest normalizedRequest, String normalizedKey) {
