@@ -122,6 +122,60 @@ public class ReservationService {
         return true;
     }
 
+    @Transactional
+    public boolean release(String reservationId, ReservationStatus targetStatus) {
+        if (reservationId == null || reservationId.isBlank()) {
+            throw new IllegalArgumentException("reservationId must not be blank");
+        }
+        if (targetStatus != ReservationStatus.RELEASED && targetStatus != ReservationStatus.EXPIRED) {
+            throw new IllegalArgumentException(
+                    "Release targetStatus must be RELEASED or EXPIRED, got: " + targetStatus);
+        }
+        String normalizedReservationId = reservationId.trim();
+
+        // 1. Conditional state-guard UPDATE first: only one caller can transition RESERVED -> RELEASED/EXPIRED
+        int updatedRows = inventoryReservationRepository.releaseIfReserved(
+                normalizedReservationId,
+                targetStatus.name()
+        );
+        if (updatedRows == 0) {
+            if (!inventoryReservationRepository.existsById(normalizedReservationId)) {
+                throw new NoSuchElementException("Reservation not found: " + normalizedReservationId);
+            }
+            log.info("Skipping release ({}); reservation is no longer RESERVED: reservationId={}",
+                    targetStatus, normalizedReservationId);
+            return false;
+        }
+
+        // 2. Load the released reservation with its cart items and restore stock in ascending skuId order
+        InventoryReservation reservation = inventoryReservationRepository
+                .findWithItemsByReservationId(normalizedReservationId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found after release: " + normalizedReservationId));
+
+        List<InventoryReservationItem> sortedItems = reservation.getItems().stream()
+                .sorted(Comparator.comparing(InventoryReservationItem::getSkuId))
+                .toList();
+
+        for (InventoryReservationItem item : sortedItems) {
+            int stockRows = storeInventoryRepository.releaseReservedStock(
+                    reservation.getStoreId(),
+                    item.getSkuId(),
+                    item.getQuantity()
+            );
+            if (stockRows != 1) {
+                throw new IllegalStateException(
+                        "Failed to restore stock during release: storeId=" + reservation.getStoreId()
+                                + ", skuId=" + item.getSkuId()
+                                + ", qty=" + item.getQuantity());
+            }
+        }
+
+        log.info("Released reservationId={}, status={}, storeId={}, items={}",
+                reservation.getReservationId(), targetStatus, reservation.getStoreId(), sortedItems.size());
+        return true;
+    }
+
     private ReservationResponse executeNewReservation(ReservationRequest normalizedRequest, String normalizedKey) {
         // Ensure the store exists and is actively accepting orders
         DarkStore store = darkStoreRepository.findById(normalizedRequest.storeId())

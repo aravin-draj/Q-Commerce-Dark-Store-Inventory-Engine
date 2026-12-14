@@ -79,4 +79,21 @@ public interface StoreInventoryRepository extends JpaRepository<StoreInventory, 
             @Param("skuId") String skuId,
             @Param("quantity") int quantity
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE store_inventory
+        SET available_qty = available_qty + :quantity,
+            reserved_qty  = reserved_qty - :quantity,
+            version       = version + 1,
+            updated_at    = CURRENT_TIMESTAMP
+        WHERE store_id = :storeId
+          AND sku_id = :skuId
+          AND reserved_qty >= :quantity
+        """, nativeQuery = true)
+    int releaseReservedStock(
+            @Param("storeId") String storeId,
+            @Param("skuId") String skuId,
+            @Param("quantity") int quantity
+    );
 }
