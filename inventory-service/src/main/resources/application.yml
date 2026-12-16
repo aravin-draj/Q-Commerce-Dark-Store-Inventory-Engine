@@ -36,6 +36,12 @@ spring:
     enabled: true
     baseline-on-migrate: true
 
+  # Redis Connection (Docker Redis)
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
 # Monitoring & Health Endpoints
 management:
   endpoints:
@@ -50,3 +56,4 @@ management:
 inventory:
   locking:
     strategy: ATOMIC_SQL
+    wait-timeout-ms: 5000

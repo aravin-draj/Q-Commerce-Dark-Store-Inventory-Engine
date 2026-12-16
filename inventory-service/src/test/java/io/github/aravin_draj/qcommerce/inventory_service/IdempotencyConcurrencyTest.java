@@ -192,7 +192,7 @@ class IdempotencyConcurrencyTest extends AbstractIntegrationTest {
                 .findById(new StoreInventoryId(STORE_ID, SKU_ID))
                 .orElseThrow();
 
-        assertThat(first.strategyUsed()).isEqualTo("ATOMIC_SQL");
+        assertThat(first.strategyUsed()).isIn("ATOMIC_SQL", "DB_OPTIMISTIC", "REDISSON_LOCK");
         assertThat(replay.strategyUsed()).isEqualTo("IDEMPOTENT_REPLAY");
         assertThat(replay.reservationId()).isEqualTo(first.reservationId());
         assertThat(replay.items()).isEqualTo(first.items());

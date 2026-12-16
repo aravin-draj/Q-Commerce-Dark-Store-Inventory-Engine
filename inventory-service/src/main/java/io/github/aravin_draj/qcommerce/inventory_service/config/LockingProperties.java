@@ -1,6 +1,7 @@
 package io.github.aravin_draj.qcommerce.inventory_service.config;
 
 import io.github.aravin_draj.qcommerce.inventory_service.locking.LockingStrategyType;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
 import lombok.Setter;
@@ -15,4 +16,7 @@ public class LockingProperties {
 
     @NotNull(message = "inventory.locking.strategy must not be null")
     private LockingStrategyType strategy = LockingStrategyType.NONE;
+
+    @Min(value = 1, message = "inventory.locking.wait-timeout-ms must be >= 1")
+    private long waitTimeoutMs = 5000L;
 }

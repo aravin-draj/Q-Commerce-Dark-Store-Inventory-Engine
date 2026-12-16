@@ -2,6 +2,7 @@ package io.github.aravin_draj.qcommerce.inventory_service.controller;
 
 import io.github.aravin_draj.qcommerce.inventory_service.domain.dto.ErrorResponse;
 import io.github.aravin_draj.qcommerce.inventory_service.exception.InsufficientStockException;
+import io.github.aravin_draj.qcommerce.inventory_service.exception.LockAcquisitionException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -123,5 +124,18 @@ public class GlobalExceptionHandler {
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(LockAcquisitionException.class)
+    public ResponseEntity<ErrorResponse> handleLockTimeout(
+            LockAcquisitionException ex,
+            HttpServletRequest request
+    ) {
+        ErrorResponse body = ErrorResponse.of(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
     }
 }
