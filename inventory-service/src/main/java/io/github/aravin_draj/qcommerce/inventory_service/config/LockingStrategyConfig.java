@@ -18,6 +18,7 @@ public class LockingStrategyConfig {
             LockingProperties properties,
             NaiveReservationStrategy naiveReservationStrategy,
             AtomicSqlReservationStrategy atomicSqlReservationStrategy,
+            DbOptimisticReservationStrategy dbOptimisticReservationStrategy,
             RedissonReservationStrategy redissonReservationStrategy
     ) {
         LockingStrategyType strategyType = properties.getStrategy();
@@ -25,9 +26,8 @@ public class LockingStrategyConfig {
         ReservationStrategy selected = switch (strategyType) {
             case NONE -> naiveReservationStrategy;
             case ATOMIC_SQL -> atomicSqlReservationStrategy;
+            case DB_OPTIMISTIC -> dbOptimisticReservationStrategy;
             case REDISSON_LOCK -> redissonReservationStrategy;
-            case DB_OPTIMISTIC -> throw new IllegalStateException(
-                    "Locking strategy " + strategyType + " is not implemented yet");
         };
 
         log.info("Active inventory locking strategy configured: {}", strategyType);

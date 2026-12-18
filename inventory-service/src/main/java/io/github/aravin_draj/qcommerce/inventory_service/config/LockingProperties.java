@@ -19,4 +19,7 @@ public class LockingProperties {
 
     @Min(value = 1, message = "inventory.locking.wait-timeout-ms must be >= 1")
     private long waitTimeoutMs = 5000L;
+
+    @Min(value = 0, message = "inventory.locking.max-optimistic-retries must be >= 0")
+    private int maxOptimisticRetries = 10;
 }
